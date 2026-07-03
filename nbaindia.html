@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NBA Server Membership Growth</title>
+  
+  <link rel="icon" type="image/png" href="https://i.imgur.com/VRCeJCM.png">
+
+  <style>
+      :root {
+          --surface-1: #f8f9fa;
+          --border: #dee2e6;
+          --border-strong: #adb5bd;
+          --text-primary: #212529;
+          --text-secondary: #495057;
+          --text-muted: #6c757d;
+          --radius: 8px;
+      }
+      body {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          margin: 20px;
+          color: var(--text-primary);
+          background-color: #ffffff;
+      }
+      button {
+          padding: 6px 12px;
+          border: 1px solid var(--border-strong);
+          background: #fff;
+          border-radius: 4px;
+          cursor: pointer;
+      }
+      button:hover {
+          background: var(--surface-1);
+      }
+  </style>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+</head>
+<body>
+
+  <h2 class="sr-only" style="display:none;">NBA India members by team</h2>
+
+  <div style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:1rem;">
+    <div style="background:var(--surface-1); border-radius:var(--radius); padding:1rem; flex:1; min-width:120px;">
+      <p style="font-size:13px; color:var(--text-secondary); margin:0 0 4px;">Flaired members (latest)</p>
+      <p style="font-size:24px; font-weight:500; margin:0;">291</p>
+    </div>
+    <div style="background:var(--surface-1); border-radius:var(--radius); padding:1rem; flex:1; min-width:120px;">
+      <p style="font-size:13px; color:var(--text-secondary); margin:0 0 4px;">Warriors + Lakers share</p>
+      <p style="font-size:24px; font-weight:500; margin:0;">54%</p>
+    </div>
+    <div style="background:var(--surface-1); border-radius:var(--radius); padding:1rem; flex:1; min-width:120px;">
+      <p style="font-size:13px; color:var(--text-secondary); margin:0 0 4px;">Teams repped</p>
+      <p style="font-size:24px; font-weight:500; margin:0;" id="repped-count">-</p>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:8px; margin-bottom:0.75rem; flex-wrap:wrap; align-items:center;">
+    <button id="btn-top8">Top 8</button>
+    <button id="btn-all">All 30</button>
+    <button id="btn-riv">Warriors vs Lakers</button>
+    <button id="btn-none">Clear</button>
+    <span style="flex:1;"></span>
+    <label style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-secondary); cursor:pointer;">
+      <input type="checkbox" id="pct-toggle" style="width:16px; height:16px;" />
+      Show as % of server
+    </label>
+  </div>
+
+  <div style="position:relative; width:100%; height:380px;">
+    <canvas id="fanChart" role="img" aria-label="Line chart of NBA team fan counts and percentage share over time from April 2025 to July 2026">Warriors and Lakers lead fan counts throughout, growing from 14 and 18 in April 2025 to 80 and 76 by July 2026 respectively, consistently holding over half the server's flaired membership.</canvas>
+  </div>
+
+  <p style="font-size:12px; color:var(--text-muted); margin:1rem 0 0.5rem;">Tap a badge to toggle its line. Sorted by current fan count.</p>
+  <div id="legend" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:6px; max-height:340px; overflow-y:auto; padding-right:4px;"></div>
+
+  <script>
+  const dates = ["2025-04-16", "2025-04-22", "2025-10-09", "2026-01-01", "2026-02-01", "2026-03-04", "2026-05-18", "2026-07-01"];
+
+  const teams = {
+    Warriors:  { abbr:"GSW", color:"#1D428A", accent:"#FFC72C", data:[14,38,61,66,75,79,85,80] },
+    Lakers:    { abbr:"LAL", color:"#552583", accent:"#FDB927", data:[18,30,49,56,68,68,74,76] },
+    Rockets:   { abbr:"HOU", color:"#CE1141", accent:"#000000", data:[0,0,2,5,10,10,13,13] },
+    Spurs:     { abbr:"SAS", color:"#000000", accent:"#C4CED4", data:[1,1,1,3,6,6,11,13] },
+    Mavericks: { abbr:"DAL", color:"#00538C", accent:"#B8C4CA", data:[3,3,5,11,15,14,13,12] },
+    Bucks:     { abbr:"MIL", color:"#00471B", accent:"#EEE1C6", data:[3,4,12,12,12,12,11,11] },
+    Nuggets:   { abbr:"DEN", color:"#0E2240", accent:"#FEC524", data:[1,6,11,11,11,12,11,11] },
+    Bulls:     { abbr:"CHI", color:"#CE1141", accent:"#000000", data:[1,2,0,2,4,4,8,10] },
+    Knicks:    { abbr:"NYK", color:"#006BB6", accent:"#F58426", data:[1,1,2,3,3,3,4,6] },
+    Celtics:   { abbr:"BOS", color:"#007A33", accent:"#BA9653", data:[1,3,3,4,3,3,6,6] },
+    Clippers:  { abbr:"LAC", color:"#C8102E", accent:"#1D428A", data:[1,4,5,6,6,5,5,6] },
+    Cavs:      { abbr:"CLE", color:"#860038", accent:"#FDBB30", data:[0,1,2,3,3,5,5,6] },
+    Timberwolves:{ abbr:"MIN", color:"#0C2340", accent:"#78BE20", data:[0,1,3,3,5,6,5,5] },
+    Pacers:    { abbr:"IND", color:"#002D62", accent:"#FDBB30", data:[0,0,3,4,4,5,5,5] },
+    Heat:      { abbr:"MIA", color:"#98002E", accent:"#F9A01B", data:[1,1,2,2,2,3,3,4] },
+    Hornets:   { abbr:"CHA", color:"#1D1160", accent:"#00788C", data:[0,0,1,1,1,2,4,4] },
+    OKC:       { abbr:"OKC", color:"#007AC1", accent:"#EF3B24", data:[0,1,0,1,3,3,3,3] },
+    Grizzlies: { abbr:"MEM", color:"#5D76A9", accent:"#12173F", data:[4,4,2,3,4,4,3,3] },
+    Pelicans:  { abbr:"NOP", color:"#0C2340", accent:"#85714D", data:[0,0,1,3,3,3,3,3] },
+    Kings:     { abbr:"SAC", color:"#5A2D81", accent:"#63727A", data:[0,1,1,3,3,3,3,3] },
+    "76ers":   { abbr:"PHI", color:"#006BB6", accent:"#ED174C", data:[0,0,2,2,3,3,3,3] },
+    Jazz:      { abbr:"UTA", color:"#002B5C", accent:"#F9A01B", data:[0,0,0,0,0,0,2,2] },
+    Nets:      { abbr:"BKN", color:"#333333", accent:"#ffffff", data:[1,1,2,1,1,1,1,1] },
+    Suns:      { abbr:"PHX", color:"#E56020", accent:"#1D1160", data:[1,1,1,1,1,1,1,1] },
+    Raptors:   { abbr:"TOR", color:"#CE1141", accent:"#000000", data:[0,0,0,1,1,1,1,1] },
+    Hawks:     { abbr:"ATL", color:"#E03A3E", accent:"#26282A", data:[0,0,0,0,0,0,1,1] },
+    Wizards:   { abbr:"WAS", color:"#002B5C", accent:"#E31837", data:[0,0,0,0,0,0,0,1] },
+    "Trail Blazers": { abbr:"POR", color:"#E03A3E", accent:"#000000", data:[0,0,0,0,0,0,0,1] },
+    Pistons:   { abbr:"DET", color:"#C8102E", accent:"#1D42BA", data:[0,0,0,1,1,1,0,0] },
+    Magic:     { abbr:"ORL", color:"#0077C0", accent:"#000000", data:[0,0,0,0,0,0,0,0] }
+  };
+
+  const names = Object.keys(teams);
+
+  const totals = dates.map((_, i) => names.reduce((s, n) => s + teams[n].data[i], 0));
+
+  names.forEach(n => {
+    teams[n].pct = teams[n].data.map((v, i) => totals[i] ? +(v / totals[i] * 100).toFixed(1) : 0);
+  });
+
+  document.getElementById('repped-count').textContent =
+    names.filter(n=>teams[n].data[7] > 0).length + ' / 30';
+
+  const top8 = names.slice().sort((a,b)=>teams[b].data[7]-teams[a].data[7]).slice(0,8);
+  let visible = new Set(top8);
+  let showPct = false;
+
+  const dashPool = [[], [6,3], [2,2], [8,3,2,3]];
+  const colorUsage = {};
+  names.forEach(n=>{
+    const c = teams[n].color;
+    colorUsage[c] = colorUsage[c] || [];
+    colorUsage[c].push(n);
+  });
+  names.forEach(n=>{
+    const c = teams[n].color;
+    const idx = colorUsage[c].indexOf(n);
+    teams[n].dash = dashPool[idx % dashPool.length];
+  });
+
+  const ctx = document.getElementById('fanChart');
+  let chart;
+
+  function buildDatasets(){
+    return names.filter(n=>visible.has(n)).map(n=>({
+      label:n,
+      data: showPct ? teams[n].pct : teams[n].data,
+      borderColor:teams[n].color,
+      backgroundColor:teams[n].color,
+      borderDash:teams[n].dash,
+      borderWidth:2,
+      pointRadius:3,
+      pointHoverRadius:5,
+      tension:0.25
+    }));
+  }
+
+  function renderChart(){
+    if(chart) chart.destroy();
+    chart = new Chart(ctx, {
+      type:'line',
+      data:{ labels:dates, datasets:buildDatasets() },
+      options:{
+        responsive:true,
+        maintainAspectRatio:false,
+        interaction:{ mode:'nearest', axis:'x', intersect:false },
+        plugins:{
+          legend:{ display:false },
+          tooltip:{
+            mode:'index', intersect:false,
+            callbacks:{
+              label:(item)=> item.dataset.label + ': ' + item.formattedValue + (showPct ? '%' : '')
+            }
+          }
+        },
+        scales:{
+          y:{
+            beginAtZero:true,
+            title:{ display:true, text: showPct ? '% of flaired members' : 'Members' },
+            ticks:{ callback:(v)=> showPct ? v + '%' : v },
+            grid:{ color:'#e1e0d9' }
+          },
+          x:{ 
+            type: 'time',
+            time: {
+              unit: 'month',
+              tooltipFormat: 'MMM d, yyyy',
+              displayFormats: {
+                month: 'MMM yy' 
+              }
+            },
+            grid:{ display:false } 
+          }
+        }
+      }
+    });
+  }
+
+  function badgeSVG(n, size){
+    const t = teams[n];
+    const s = size;
+    return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 40 40" style="flex-shrink:0;">'+
+      '<circle cx="20" cy="20" r="19" fill="'+t.color+'" stroke="'+t.accent+'" stroke-width="2"/>'+
+      '<circle cx="20" cy="20" r="13" fill="'+t.accent+'" opacity="0.16"/>'+
+      '<text x="20" y="24" text-anchor="middle" font-size="11" font-weight="500" fill="'+t.accent+'" font-family="Arial, sans-serif">'+t.abbr+'</text>'+
+      '</svg>';
+  }
+
+  function renderLegend(){
+    const el = document.getElementById('legend');
+    el.innerHTML = '';
+    names.slice().sort((a,b)=>teams[b].data[7]-teams[a].data[7]).forEach(n=>{
+      const t = teams[n];
+      const on = visible.has(n);
+      const latestVal = showPct ? t.pct[7] + '%' : t.data[7];
+      const row = document.createElement('div');
+      row.style.cssText = "display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:var(--radius); cursor:pointer; font-size:12px; background:"+(on?"var(--surface-1)":"transparent")+"; border:0.5px solid "+(on ? "var(--border-strong)" : "var(--border)")+"; opacity:"+(on?1:0.45)+";";
+      row.innerHTML = badgeSVG(n, 28) +
+        '<span style="flex:1; min-width:0;">'+
+          '<span style="display:block; color:var(--text-primary); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">'+n+'</span>'+
+          '<span style="display:block; color:var(--text-muted); font-size:11px;">'+t.abbr+'</span>'+
+        '</span>'+
+        '<span style="color:var(--text-secondary); font-weight:500; font-size:13px;">'+latestVal+'</span>';
+      row.onclick = ()=>{
+        if(visible.has(n)) visible.delete(n); else visible.add(n);
+        renderChart(); renderLegend();
+      };
+      el.appendChild(row);
+    });
+  }
+
+  document.getElementById('btn-top8').onclick = ()=>{ visible = new Set(top8); renderChart(); renderLegend(); };
+  document.getElementById('btn-all').onclick = ()=>{ visible = new Set(names); renderChart(); renderLegend(); };
+  document.getElementById('btn-none').onclick = ()=>{ visible = new Set(); renderChart(); renderLegend(); };
+  document.getElementById('btn-riv').onclick = ()=>{ visible = new Set(['Warriors','Lakers']); renderChart(); renderLegend(); };
+  document.getElementById('pct-toggle').onchange = (e)=>{ showPct = e.target.checked; renderChart(); renderLegend(); };
+
+  renderChart();
+  renderLegend();
+  </script>
+
+</body>
+</html>
